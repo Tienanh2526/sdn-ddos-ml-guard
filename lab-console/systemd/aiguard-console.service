@@ -1,0 +1,13 @@
+[Unit]
+Description=AIGuard Lab Console (web quan tri lab)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=aiguardweb
+WorkingDirectory=/opt/aiguard-console
+Environment=AIGUARD_KEY=/opt/aiguard-console/id_ed25519
+ExecStart=/opt/aiguard-console/.venv/bin/python app.py
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

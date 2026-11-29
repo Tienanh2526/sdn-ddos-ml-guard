@@ -12,3 +12,11 @@ models/*.joblib
 # Ghi chú cá nhân / nhật ký Claude — không đưa lên git
 CLAUDE.md
 CHECKLIST.md
+
+# SDNGuard web: bí mật chỉ nằm trên vm-attacker, không bao giờ đưa lên git
+lab-console/password
+lab-console/session_secret
+lab-console/id_ed25519*
+lab-console/ngrok.yml
+lab-console/.cloudflared/
+lab-console/*.bak-*
