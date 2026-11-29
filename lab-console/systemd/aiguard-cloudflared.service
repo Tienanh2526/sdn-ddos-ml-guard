@@ -1,0 +1,11 @@
+[Unit]
+Description=AIGuard Lab Console - Cloudflare Tunnel (https://sdnguard.id.vn)
+After=network-online.target aiguard-console.service
+Wants=network-online.target
+[Service]
+User=aiguardweb
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /opt/aiguard-console/.cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

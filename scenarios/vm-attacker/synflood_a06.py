@@ -14,6 +14,7 @@ An toàn (bắt buộc, vì đây là lab tự dựng cho đồ án phòng thủ
 Cần quyền root (raw socket): chạy bằng sudo. Chạy trên vm-attacker.
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
-from groundtruth import GroundTruth, assert_target_allowed, now_iso  # noqa: E402
+from groundtruth import GroundTruth, add_src_arg, assert_target_allowed, now_iso  # noqa: E402
 
 TARGET = "192.168.200.12"
 TCP_PORT = 8080             # dịch vụ HTTP sẵn có trên vm-web
@@ -41,6 +42,12 @@ PHASES = [
 ]
 
 
+# Lần chạy CÓ module giảm thiểu cấp 2 (run_scenario -AllowDrop đặt biến này): máy tấn công bị rule drop chặn
+# tới web là KẾT QUẢ MONG ĐỢI, không phải lab hỏng -> chỉ dừng khẩn cấp khi controller mất kết nối.
+# (A06-M1 lần 2: thiếu điều này nên generator tự dừng sau P1 vì "web=False" do chính nó bị chặn.)
+EXPECT_BLOCK = os.environ.get("AIGUARD_EXPECT_BLOCK") == "1"
+
+
 def health_ok():
     ctrl = False
     web = False
@@ -56,8 +63,9 @@ def health_ok():
             web = r.status == 200
     except Exception:
         web = False
-    print(f"{now_iso()} HEALTH controller={ctrl} web={web}", flush=True)
-    return ctrl and web
+    print(f"{now_iso()} HEALTH controller={ctrl} web={web}"
+          + (" (web bị chặn = mong đợi khi có giảm thiểu)" if EXPECT_BLOCK and not web else ""), flush=True)
+    return ctrl and (web or EXPECT_BLOCK)
 
 
 def run_hping_phase(rate, duration):
@@ -81,6 +89,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True, help="run_id, vd A06-R1")
     ap.add_argument("--out-dir", default=None)
+    add_src_arg(ap, "192.168.200.13")  # hping3 tự lấy IP theo route; --src chỉ để ghi nhận
     ap.add_argument("--yes", action="store_true",
                     help="xác nhận đã đọc phần an toàn và đang ở lab")
     args = ap.parse_args()
@@ -107,7 +116,7 @@ def main():
     gt = GroundTruth(
         run_id=args.run, scenario="A06", target=TARGET,
         generator="synflood_a06.py", phases=PHASES,
-        default_label=1, out_dir=args.out_dir,
+        default_label=1, out_dir=args.out_dir, source=args.src,
     ).begin()
 
     start = time.monotonic()
