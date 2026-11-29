@@ -4,8 +4,9 @@ Phần AI của đồ án **"Ứng dụng học máy phát hiện và giảm thi
 Hạ tầng: OpenDaylight + Open vSwitch, kiến trúc Leaf-Spine + VXLAN + ECMP, chạy trên Google Cloud
 (project `project-d0227366-e7f0-4e39-b78`, zone `asia-southeast1-a`).
 
-> **Lấy code:** `git clone -b dev https://github.com/Tienanh2526/sdn-ddos-ml-guard.git`
-> Nhánh làm việc là **`dev`**. `main` còn là bản cũ, sẽ cập nhật khi hoàn thiện cả phần web.
+> **Lấy code:** `git clone https://github.com/Tienanh2526/sdn-ddos-ml-guard.git`
+> **Xem lab trực tiếp:** https://sdnguard.id.vn
+> `main` là bản hoàn chỉnh (dữ liệu, mô hình, thực nghiệm, module giảm thiểu, web). Sửa đổi mới làm trên `dev`.
 
 ---
 
@@ -65,7 +66,7 @@ reports/                        báo cáo + hình (sinh tự động)
 Cần Python 3.11 trở lên.
 
 ```powershell
-git clone -b dev https://github.com/Tienanh2526/sdn-ddos-ml-guard.git
+git clone https://github.com/Tienanh2526/sdn-ddos-ml-guard.git
 cd sdn-ddos-ml-guard
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -99,11 +100,14 @@ Lưu ý: tấn công **chỉ** nhắm vm-web trong mạng lab riêng, có giới
 
 ## 5. Quy ước làm việc với Git
 
-- Nhánh chung: **`dev`**. Việc mới tách nhánh riêng từ `dev` (`feat/...`, `exp/...`, `fix/...`, `docs/...`), làm xong
-  merge lại vào `dev`.
+- **`main`**: bản ổn định, đã kiểm chứng. Chỉ cập nhật bằng cách merge `dev` vào khi một đợt việc đã xong.
+- **`dev`**: nhánh làm việc chung. Việc mới tách nhánh riêng từ `dev` (`feat/...`, `exp/...`, `fix/...`, `docs/...`),
+  làm xong merge lại vào `dev`.
 - Không sửa tay dữ liệu trong `data/raw/` (dữ liệu gốc đo từ VM).
 - Không sửa tay file trong `reports/` và `data/processed/`. Muốn đổi thì sửa script trong `src/` rồi chạy lại.
 
-## 6. Đang làm tiếp
+## 6. Tình trạng
 
-- Giao diện web SDNGuard đã chạy thật tại https://sdnguard.id.vn (`lab-console/`). Tiếp theo: merge `dev` vào `main`, viết các chương.
+- Đã xong và chạy thật: thu dữ liệu (25 lần R1–R5 + các lần có module), mô hình, thực nghiệm chương 4, module phát hiện
+  và giảm thiểu thời gian thực, web SDNGuard tại https://sdnguard.id.vn (`lab-console/`).
+- Đang làm: viết các chương của quyển.
