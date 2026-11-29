@@ -110,4 +110,3 @@ Lưu ý: tấn công **chỉ** nhắm vm-web trong mạng lab riêng, có giới
 
 - Đã xong và chạy thật: thu dữ liệu (25 lần R1–R5 + các lần có module), mô hình, thực nghiệm chương 4, module phát hiện
   và giảm thiểu thời gian thực, web SDNGuard tại https://sdnguard.id.vn (`lab-console/`).
-- Đang làm: viết các chương của quyển.
