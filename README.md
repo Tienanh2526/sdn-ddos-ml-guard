@@ -52,6 +52,7 @@ src/realtime/replay.py          kiểm thử offline module bằng dữ liệu �
 src/realtime/test_engine.py     kiểm thử hồi quy
 src/train.py                    (bản Pha A cũ trên dữ liệu A02/A03 — chỉ để tham khảo lịch sử)
 scenarios/                      kịch bản sinh lưu lượng trên từng VM + script điều phối (orchestrate/)
+lab-console/                    web SDNGuard (https://sdnguard.id.vn): topo + số liệu trực tiếp, terminal, bật/tắt lab
 models/detector_rf.joblib       mô hình đang triển khai (Random Forest 30 đặc trưng + mô hình dự phòng)
 docs/                           tài liệu: hướng dẫn GCP, từ điển dữ liệu, đường đi gói tin
 reports/                        báo cáo + hình (sinh tự động)
@@ -89,6 +90,9 @@ Sinh lại toàn bộ số liệu, báo cáo và hình từ dữ liệu thô (kh
 Đọc **`docs/huong-dan-thuc-hanh-gcp.md`**: bật lab, bật chế độ reactive, tự tấn công thử bằng `hping3`, đọc log để
 thấy AI phát hiện và chặn, rồi tắt lab. Cần được thêm vào project GCP trước.
 
+Không cần cài gì: mở **https://sdnguard.id.vn** để xem topo và số liệu trực tiếp; đăng nhập (mật khẩu của nhóm) để bật/tắt lab,
+mở terminal vào từng máy và chạy demo tấn công / module AI ngay trên web. Chi tiết: `lab-console/README.md`.
+
 Lưu ý: tấn công **chỉ** nhắm vm-web trong mạng lab riêng, có giới hạn tốc độ, cho mục đích phòng thủ.
 
 ---
@@ -102,4 +106,4 @@ Lưu ý: tấn công **chỉ** nhắm vm-web trong mạng lab riêng, có giới
 
 ## 6. Đang làm tiếp
 
-- Giao diện web (dashboard topo + thao tác lab), phần AI phụ trách. Khi xong sẽ merge `dev` vào `main`.
+- Giao diện web SDNGuard đã chạy thật tại https://sdnguard.id.vn (`lab-console/`). Tiếp theo: merge `dev` vào `main`, viết các chương.

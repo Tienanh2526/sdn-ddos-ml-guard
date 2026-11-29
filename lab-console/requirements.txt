@@ -1,0 +1,5 @@
+# Thư viện của web SDNGuard (đúng phiên bản đang chạy trên vm-attacker, Python 3.10)
+fastapi==0.162.5
+uvicorn==0.54.0
+paramiko==5.1.0
+websockets==16.1.1

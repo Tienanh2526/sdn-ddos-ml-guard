@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDNGuard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<style>
+/* Bố cục: topo bấm được ở giữa, ngăn kéo máy (terminal / hành động / thông tin) bên phải, dải AI + biểu đồ + nhật ký bên dưới. */
+:root {
+  color-scheme: dark;
+  --bg: #121211; --surface: #1a1a19; --surface-2: #232321; --surface-3: #2b2b28;
+  --line: #34342f; --grid: #2b2b28;
+  --text: #f0efec; --text-2: #c3c2b7; --muted: #8a897f;
+  --accent: #3987e5; --accent-ink: #ffffff;
+  --pin: #d95926; --data: #6f6e66;
+  --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+  --term-bg: #0d0d0c; --term-fg: #d8d7d0; --term-dim: #8a897f; --term-ok: #4fc44f; --term-warn: #f0b429; --term-err: #ef6b6b; --term-info: #6aa8f0;
+  --font: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f3f2ee; --surface: #fcfcfb; --surface-2: #f0efea; --surface-3: #e7e6df;
+    --line: #d9d8d0; --grid: #e7e6df;
+    --text: #0b0b0b; --text-2: #52514e; --muted: #7a7970;
+    --accent: #2a78d6; --accent-ink: #ffffff;
+    --pin: #eb6834; --data: #a9a89f;
+    --term-bg: #16161a; --term-fg: #e4e3dc; --term-dim: #8a897f;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f2ee; --surface: #fcfcfb; --surface-2: #f0efea; --surface-3: #e7e6df;
+  --line: #d9d8d0; --grid: #e7e6df;
+  --text: #0b0b0b; --text-2: #52514e; --muted: #7a7970;
+  --accent: #2a78d6; --accent-ink: #ffffff;
+  --pin: #eb6834; --data: #a9a89f;
+  --term-bg: #16161a; --term-fg: #e4e3dc; --term-dim: #8a897f;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding-block: 12px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
+.mark { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; flex: none; }
+.brand h1 { margin: 0; font-size: 19px; font-weight: 700; text-wrap: balance; }
+.brand p { margin: 0; font-size: 12px; color: var(--text-2); }
+.sim-flag.live { border-style: solid; }
+dialog.auth { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); padding: 22px; width: min(380px, calc(100vw - 32px)); }
+dialog.auth::backdrop { background: rgba(0,0,0,.55); }
+dialog.auth h2 { margin: 0 0 4px; font-size: 17px; } dialog.auth p { margin: 0 0 14px; font-size: 13px; color: var(--text-2); }
+dialog.auth input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font: inherit; }
+dialog.auth .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+dialog.auth .err { color: var(--critical); font-size: 13px; min-height: 18px; margin-top: 8px; }
+.locked { text-align: center; padding: 30px 18px; color: var(--text-2); border: 1px dashed var(--line); border-radius: 10px; }
+.locked b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+.locked .btn { margin-top: 12px; }
+.sim-flag.ok { color: var(--good); border-color: var(--good); }
+.sim-flag.bad { color: var(--critical); border-color: var(--critical); }
+.topo .node.off { opacity: .38; }
+.topo .node.off .box { stroke-dasharray: 5 4; }
+.lab-off { margin: 2px 0 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.lab-off code { font: 11.5px var(--mono); color: var(--text-2); }
+.lo-row { display: flex; align-items: center; gap: 16px; }
+.lo-txt { min-width: 0; }
+.lo-txt b { display: block; font-size: 14px; font-weight: 600; }
+.lo-txt span { display: block; font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+.lo-row .btn { margin-left: auto; flex: none; }
+.lo-steps { list-style: none; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 12.5px; }
+.lo-steps li { display: grid; grid-template-columns: 10px 58px 1fr; align-items: baseline; gap: 8px; color: var(--text-2); }
+.lo-steps li .dot { align-self: center; }
+.lo-steps time { font: 11.5px var(--mono); color: var(--muted); }
+.lo-steps li.done { color: var(--text); }
+.lo-steps li.fail { color: var(--critical); }
+.lo-steps li.now .dot { background: var(--accent); animation: lo-pulse 1.2s ease-in-out infinite; }
+@keyframes lo-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .lo-steps li.now .dot { animation: none; } }
+@media (max-width: 680px) { .lo-row { flex-wrap: wrap; } .lo-row .btn { margin-left: 0; } }
+.xt { height: 430px; background: var(--term-bg); border-radius: 8px; padding: 6px; }
+.xt .xterm { height: 100%; }
+.sim-flag { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; border: 1px dashed var(--warning); color: var(--warning); white-space: nowrap; }
+.btn { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--text-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { border-color: color-mix(in srgb, var(--critical) 60%, transparent); color: var(--critical); }
+.btn.danger:hover { background: color-mix(in srgb, var(--critical) 14%, transparent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 16px; align-items: start;
+  padding-block: 16px 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.col { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.card-h { display: flex; align-items: center; gap: 10px; padding: 12px 14px 0; }
+.card-h h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--text-2); text-transform: uppercase; }
+.card-b { padding: 10px 14px 14px; }
+
+/* topo */
+.topo-card { padding: 10px 14px 8px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
+.kpi { background: var(--surface-2); border-radius: 8px; padding: 7px 10px; min-width: 0; }
+.kpi .k { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v { font: 600 19px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.kpi .v small { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+.good { color: var(--good); } .warning { color: var(--warning); } .critical { color: var(--critical); }
+svg.topo { width: 100%; height: auto; max-height: 470px; display: block; }
+.topo text { font-family: var(--font); fill: var(--text); }
+.topo .sub { fill: var(--text-2); font-size: 12px; }
+.topo .ip { fill: var(--muted); font: 12px var(--mono); }
+.topo .link { stroke: var(--line); stroke-width: 2; fill: none; }
+.topo .ctrl-link { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; fill: none; }
+.topo .node { cursor: pointer; }
+.topo .node .box { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; transition: stroke .15s, fill .15s; }
+.topo .node:hover .box, .topo .node:focus .box { stroke: var(--text-2); fill: var(--surface-3); }
+.topo .node.sel .box { stroke: var(--accent); stroke-width: 2.5; }
+.topo .node:focus { outline: none; }
+.topo .ring { fill: none; stroke-width: 3; }
+.topo .run-dot { fill: var(--good); }
+.hint { font-size: 12px; color: var(--muted); padding: 2px 2px 6px; }
+.route { font-size: 12.5px; color: var(--text-2); padding: 4px 2px 8px; }
+.route b { color: var(--text); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; color: var(--text-2); padding-bottom: 4px; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+
+/* dải dưới */
+.lower { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 16px; }
+.prob-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--text-2); }
+.prob-row b { font: 600 20px var(--mono); color: var(--text); }
+.bar { position: relative; height: 10px; border-radius: 6px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
+.bar > span { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 6px; background: var(--accent); transition: width .3s, background .3s; }
+.bar > i { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 2px; background: var(--text-2); }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 12px 0 10px; }
+.steps div { font-size: 10.5px; text-align: center; padding: 6px 2px; border-radius: 6px; background: var(--surface-2); color: var(--muted); border: 1px solid transparent; }
+.steps .on { font-weight: 600; border-color: currentColor; }
+.steps .on.NORMAL { color: var(--good); } .steps .on.SUSPECT { color: var(--warning); }
+.steps .on.MITIGATING { color: var(--critical); } .steps .on.RECOVERING { color: var(--accent); }
+dl.facts { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 0; font-size: 12.5px; }
+dl.facts dt { color: var(--text-2); white-space: nowrap; } dl.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.learn { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.spark { width: 100%; height: 86px; display: block; }
+.spark .gl { stroke: var(--grid); } .spark .ax { fill: var(--muted); font: 10px var(--mono); }
+.spark-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); margin-top: 6px; }
+.spark-legend b { font-family: var(--mono); color: var(--text); }
+ul.log { list-style: none; margin: 0; padding: 0; max-height: 236px; overflow: auto; font-size: 12.5px; }
+ul.log li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+ul.log time { font: 11.5px var(--mono); color: var(--muted); padding-top: 1px; }
+ul.log .empty { color: var(--muted); display: block; padding: 6px 0; }
+.k-install { color: var(--accent); } .k-ok { color: var(--good); } .k-warn { color: var(--warning); } .k-crit { color: var(--critical); }
+
+/* ngăn kéo */
+.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 76px); display: flex; flex-direction: column; max-height: calc(100vh - 100px); }
+.dr-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.dr-ico { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font: 600 12px var(--mono); color: var(--text-2); flex: none; }
+.dr-title { min-width: 0; }
+.dr-title b { display: block; font-size: 15px; }
+.dr-title span { font: 12px var(--mono); color: var(--muted); }
+.dr-role { margin-left: auto; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
+.tabs { display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: transparent; padding: 8px 12px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.panel { padding: 12px 14px 14px; overflow: auto; min-height: 0; }
+.empty-dr { padding: 28px 18px; text-align: center; color: var(--text-2); }
+.empty-dr b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+
+.term { background: var(--term-bg); color: var(--term-fg); border-radius: 8px; font: 12.5px/1.5 var(--mono); display: flex; flex-direction: column; height: 430px; }
+.term-out { flex: 1; overflow: auto; padding: 10px 12px 4px; white-space: pre-wrap; word-break: break-word; }
+.term-in { display: flex; align-items: center; gap: 6px; padding: 6px 12px 10px; }
+.term-in label { color: var(--term-ok); white-space: nowrap; }
+.term-in input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--term-fg); font: inherit; caret-color: var(--term-ok); }
+.term-in input:focus-visible { outline: none; }
+.t-dim { color: var(--term-dim); } .t-ok { color: var(--term-ok); } .t-warn { color: var(--term-warn); } .t-err { color: var(--term-err); } .t-info { color: var(--term-info); } .t-cmd { color: #fff; }
+.term-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.term-tools .btn { padding: 4px 9px; font-size: 12px; }
+.chip-cmd { font: 11.5px var(--mono); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; cursor: pointer; text-align: left; }
+.chip-cmd:hover { border-color: var(--accent); }
+.qa { display: grid; gap: 10px; }
+.qa-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.qa-item .row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.qa-item b { font-size: 13.5px; }
+.qa-item p { margin: 0; font-size: 12px; color: var(--text-2); }
+.qa-item code { font: 11px var(--mono); color: var(--muted); word-break: break-all; }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.info-grid .kpi .v { font-size: 17px; }
+.status-line { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.status-line:last-child { border-bottom: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.on { background: var(--good); } .dot.warn { background: var(--warning); } .dot.crit { background: var(--critical); }
+table.rules { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.rules th { text-align: left; font-weight: 500; color: var(--text-2); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.rules td { padding: 6px 0; border-bottom: 1px solid var(--grid); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.lvl { font-family: var(--font); font-size: 11px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.lvl.l1 { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.lvl.l2 { background: color-mix(in srgb, var(--critical) 22%, transparent); color: var(--critical); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 20; background: var(--surface-3); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.35); max-width: min(560px, calc(100vw - 32px)); }
+
+@media (max-width: 1180px) {
+  main { grid-template-columns: 1fr; }
+  .drawer { position: static; max-height: none; }
+  .lower { grid-template-columns: 1fr 1fr; }
+  .lower .log-card { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lower { grid-template-columns: 1fr; }
+  .term { height: 340px; }
+  .brand h1 { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) { .bar > span { transition: none; } }
+</style>
+
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">SG</div>
+    <div>
+      <h1>SDNGuard</h1>
+      <p>Hệ thống AI phát hiện &amp; giảm thiểu DDoS cho SDN Controller</p>
+    </div>
+  </div>
+  <span class="sim-flag live" id="conn">● đang kết nối…</span>
+  <button class="btn" id="btn-lab" hidden>Bật lab</button>
+  <button class="btn danger" id="btn-stop">■ Dừng tất cả</button>
+  <button class="btn" id="btn-auth">Đăng nhập</button>
+  <button class="btn" id="btn-theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">◐</button>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card topo-card" aria-label="Sơ đồ topo">
+      <div class="kpis">
+        <div class="kpi"><div class="k">Packet-In lên controller</div><div class="v" id="k-pin"></div></div>
+        <div class="kpi"><div class="k">CPU OpenDaylight</div><div class="v" id="k-cpu"></div></div>
+        <div class="kpi"><div class="k">Độ trễ RESTCONF</div><div class="v" id="k-api"></div></div>
+        <div class="kpi"><div class="k">HTTP người dùng .11 (đo từ vm-client)</div><div class="v" id="k-http"></div></div>
+      </div>
+      <div class="lab-off" id="lab-off" hidden></div>
+      <div id="topo"></div>
+      <div class="route" id="route" aria-live="polite"></div>
+      <div class="legend">
+        <span><i style="background:var(--pin)"></i>Packet-In lên controller</span>
+        <span><i style="background:var(--critical)"></i>gói tấn công</span>
+        <span><i style="background:var(--data)"></i>gói thường</span>
+        <span><i style="background:var(--accent)"></i>cấp 1: chuyển thẳng, không hỏi controller</span>
+        <span><i style="background:var(--critical)"></i>cấp 2: drop tại leaf1</span>
+        <span><i style="background:var(--good)"></i>chấm xanh = máy đang chạy chương trình</span>
+      </div>
+    </section>
+
+    <section class="lower">
+      <div class="card">
+        <div class="card-h"><h2>Bộ não AI</h2></div>
+        <div class="card-b" id="brain"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>120 giây gần nhất</h2></div>
+        <div class="card-b">
+          <svg class="spark" id="spark" viewBox="0 0 300 86" preserveAspectRatio="none" role="img" aria-label="Packet-In và CPU 120 giây gần nhất"></svg>
+          <div class="spark-legend"><span><span style="color:var(--pin)">■</span> Packet-In/s <b id="sp-pin">0</b></span><span><span style="color:var(--accent)">■</span> CPU % <b id="sp-cpu">0</b></span></div>
+        </div>
+      </div>
+      <div class="card log-card">
+        <div class="card-h"><h2>Nhật ký module AI</h2></div>
+        <div class="card-b"><ul class="log" id="log"></ul></div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="card drawer" id="drawer" aria-label="Thao tác trên máy"></aside>
+</main>
+
+<dialog class="auth" id="auth-dlg" aria-labelledby="auth-title">
+  <form id="auth-form">
+    <h2 id="auth-title">Đăng nhập để thao tác</h2>
+    <p>Xem topo và số liệu thì không cần đăng nhập. Mở terminal, chạy lệnh, cắt spine cần mật khẩu của nhóm (trình duyệt nhớ 30 ngày).</p>
+    <label for="auth-pw" style="font-size:13px">Mật khẩu</label>
+    <input id="auth-pw" type="password" autocomplete="current-password" required>
+    <div class="err" id="auth-err" role="alert"></div>
+    <div class="row"><button type="button" class="btn" id="auth-cancel">Hủy</button><button class="btn primary">Đăng nhập</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script>
+"use strict";
+/* SDNGuard — BẢN KẾT NỐI MÁY THẬT. Số liệu từ backend (app.py) qua /ws/state, terminal SSH thật qua /ws/term/<máy>. */
+const $ = (s) => document.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const CLIENT = "192.168.200.11", WEB = "192.168.200.12", ATT = "192.168.200.13";
+const NODES = {
+  ctrl:   { name: "vm-controller", ip: "10.10.0.10", role: "OpenDaylight + module AI", x: 400, y: 54, w: 300, h: 54 },
+  spine1: { name: "vm-spine1", ip: "10.10.0.11", role: "Spine (OVS)", x: 255, y: 172, w: 112, h: 38 },
+  spine2: { name: "vm-spine2", ip: "10.10.0.12", role: "Spine (OVS)", x: 545, y: 172, w: 112, h: 38 },
+  leaf1:  { name: "vm-leaf1", ip: "10.10.0.21", role: "Leaf (OVS) · client + attacker", x: 235, y: 292, w: 120, h: 38 },
+  leaf2:  { name: "vm-leaf2", ip: "10.10.0.22", role: "Leaf (OVS) · web", x: 565, y: 292, w: 120, h: 38 },
+  client: { name: "vm-client", ip: CLIENT, role: "Người dùng", x: 125, y: 412, w: 150, h: 48 },
+  att:    { name: "vm-attacker", ip: ATT, role: "Máy tấn công", x: 345, y: 412, w: 150, h: 48 },
+  web:    { name: "vm-web", ip: WEB, role: "Web (nạn nhân)", x: 565, y: 412, w: 150, h: 48 },
+};
+const L = { pin: 0, cpu: 0, api: 0, http: null, httpCode: null, rules: [], spines: { spine1: "up", spine2: "up" }, attack: { on: false, rate: null },
+            ai: { on: false, state: "NORMAL", prob: null, top: "", model: "" }, events: [], errors: {}, hosts: {}, ts: 0,
+            gce: {}, gceErr: null, lab: null };
+const isOff = (k) => L.hosts[k] === "off";
+const GCE_VI = { TERMINATED: "● đã tắt", STOPPING: "● đang tắt máy…", PROVISIONING: "● đang khởi động…", STAGING: "● đang khởi động…",
+                 RUNNING: "● đang khởi động…", SUSPENDED: "● tạm ngưng" };
+const offLabel = (k) => GCE_VI[L.gce[NODES[k].name]] || "● đang tắt";
+const LAB_KEYS = ["ctrl", "spine1", "spine2", "leaf1", "leaf2", "web", "client"];
+const labAllRunning = () => LAB_KEYS.every((k) => L.gce[NODES[k].name] === "RUNNING");
+const offList = () => Object.keys(NODES).filter(isOff);
+const UI = { sel: null, tab: "info", hist: [], authed: false };
+let _authNext = null;
+function setAuthed(v) { UI.authed = v; const b = $("#btn-auth"); b.textContent = v ? "Đăng xuất" : "Đăng nhập"; b.className = v ? "btn" : "btn primary"; if (UI.sel) renderDrawer(); }
+function requireAuth(next) {
+  if (UI.authed) { next(); return; }
+  _authNext = next; $("#auth-err").textContent = ""; $("#auth-pw").value = ""; $("#auth-dlg").showModal(); $("#auth-pw").focus();
+}
+async function checkAuth() { try { const r = await fetch("/api/me").then((x) => x.json()); setAuthed(!!r.authed); } catch (_) { setAuthed(false); } }
+const nf = (v, d = 0) => (v == null || Number.isNaN(+v) ? "—" : Number(v).toLocaleString("vi-VN", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const lv = (v, a, b) => (v == null ? "" : v < a ? "good" : v < b ? "warning" : "critical");
+const short = (ip) => (ip ? "." + ip.split(".").pop() : "—");
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._h); toast._h = setTimeout(() => (t.hidden = true), ms); }
+const levelOf = (ip) => L.rules.filter((r) => r.src === ip).reduce((m, r) => Math.max(m, r.level), 0);
+const upSpines = () => ["spine1", "spine2"].filter((s) => L.spines[s] === "up");
+const pickSpine = () => { const u = upSpines(); return u.length ? u[(Math.random() * u.length) | 0] : null; };
+
+// ------------------------------------------------------------------ số liệu trực tiếp
+function connectState() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/state`);
+  ws.onopen = () => { const c = $("#conn"); c.textContent = "● Đã kết nối"; c.className = "sim-flag live ok"; };
+  ws.onclose = (ev) => { if (ev.code === 4401 || ev.code === 1008) { location.href = "/login"; return; } const c = $("#conn"); c.textContent = "● Mất kết nối — đang thử lại…"; c.className = "sim-flag live bad"; setTimeout(connectState, 2000); };
+  ws.onmessage = (m) => {
+    const s = JSON.parse(m.data);
+    const d = s.ctrl.decision, fresh = s.ctrl.detector && s.ctrl.age != null && s.ctrl.age <= 8 && d;
+    Object.assign(L, {
+      pin: s.pin, cpu: s.ctrl.cpu, api: s.ctrl.api, http: s.client.ms, httpCode: s.client.code, rules: s.rules,
+      spines: s.spines, attack: s.attack, errors: s.errors, hosts: s.hosts || {}, ts: s.ts, events: s.ctrl.detector ? s.ctrl.events : [],
+      gce: s.gce || {}, gceErr: s.gce_error || null, lab: s.lab || null,
+      ai: fresh ? { on: true, state: d.state, prob: d.prob === "nan" ? null : +d.prob, top: d.top_src, model: d.model } : { on: !!s.ctrl.detector, state: "NORMAL", prob: null, top: "", model: "" },
+    });
+    UI.hist.push({ pin: L.pin || 0, cpu: L.cpu || 0 }); if (UI.hist.length > 60) UI.hist.shift();
+    const nOff = offList().length, c = $("#conn");
+    c.textContent = nOff ? `● ${8 - nOff}/8 máy đang bật` : "● Lab đang chạy · 8/8 máy";
+    c.className = "sim-flag live " + (nOff ? "warn" : "ok");
+    render();
+  };
+}
+
+// ------------------------------------------------------------------ topo
+const SVGNS = "http://www.w3.org/2000/svg";
+const el = (tag, a = {}, p) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+const topo = { parts: [], acc: {}, lines: [] };
+function buildTopo() {
+  const svg = el("svg", { viewBox: "0 0 800 470", class: "topo", role: "group", "aria-label": "Topo Leaf-Spine — bấm vào máy để thao tác" });
+  const Ln = (a, b, c) => { const e = el("line", { x1: NODES[a].x, y1: NODES[a].y, x2: NODES[b].x, y2: NODES[b].y, class: c }, svg); topo.lines.push({ a, b, e }); };
+  for (const n of ["spine1", "spine2", "leaf1", "leaf2"]) Ln("ctrl", n, "ctrl-link");
+  for (const s of ["spine1", "spine2"]) for (const l of ["leaf1", "leaf2"]) Ln(s, l, "link");
+  Ln("leaf1", "client", "link"); Ln("leaf1", "att", "link"); Ln("leaf2", "web", "link");
+  const cap = el("text", { x: 400, y: 122, "text-anchor": "middle", class: "sub" }, svg); cap.textContent = "kênh OpenFlow (đứt nét) · fabric VXLAN + ECMP";
+  topo.gParts = el("g", {}, svg); topo.gDrop = el("g", {}, svg); topo.nodes = {};
+  for (const [k, n] of Object.entries(NODES)) {
+    const g = el("g", { class: "node", transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button", "aria-label": `${n.name} — ${n.role}. Bấm để mở terminal` }, svg);
+    const ring = el("rect", { x: -n.w / 2 - 5, y: -n.h / 2 - 5, width: n.w + 10, height: n.h + 10, rx: 12, class: "ring", stroke: "transparent" }, g);
+    el("rect", { x: -n.w / 2, y: -n.h / 2, width: n.w, height: n.h, rx: 9, class: "box" }, g);
+    const big = ["ctrl", "client", "att", "web"].includes(k);
+    const t1 = el("text", { y: big ? -3 : 5, "text-anchor": "middle", "font-size": k === "ctrl" ? 15 : 14, "font-weight": 600 }, g);
+    t1.textContent = k === "ctrl" ? "OpenDaylight Controller" : big ? n.name : n.name.replace("vm-", "") + " (OVS)";
+    let t2 = null;
+    if (big) { t2 = el("text", { y: 15, "text-anchor": "middle", class: "sub" }, g); t2.textContent = k === "ctrl" ? "" : n.role; }
+    if (["client", "att", "web"].includes(k)) { const ip = el("text", { y: n.h / 2 + 16, "text-anchor": "middle", class: "ip" }, g); ip.textContent = n.ip; }
+    const run = el("circle", { cx: n.w / 2 - 9, cy: -n.h / 2 + 9, r: 4.5, class: "run-dot", visibility: "hidden" }, g);
+    let tag = null;
+    if (k === "client" || k === "att") {
+      tag = el("g", { transform: "translate(0,-45)", visibility: "hidden" }, g);
+      tag.bg = el("rect", { x: -82, y: -12, width: 164, height: 23, rx: 11 }, tag);
+      tag.tx = el("text", { y: 4, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#fff" }, tag);
+    }
+    g.addEventListener("click", () => select(k));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(k); } });
+    const offTx = el("text", { y: n.h / 2 + (["client", "att", "web"].includes(k) ? 32 : 16), "text-anchor": "middle", class: "sub", visibility: "hidden" }, g);
+    offTx.textContent = "● đang tắt";
+    topo.nodes[k] = { g, ring, t2, run, tag, offTx };
+  }
+  $("#topo").appendChild(svg);
+}
+const P = (...ks) => ks.map((k) => [NODES[k].x, NODES[k].y]);
+function polyAt(pts, f) {
+  const seg = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); tot += d; }
+  let d = f * tot;
+  for (let i = 1; i < pts.length; i++) { if (d <= seg[i - 1]) { const r = seg[i - 1] ? d / seg[i - 1] : 0; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * r, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * r]; } d -= seg[i - 1]; }
+  return pts[pts.length - 1];
+}
+const vis = (pps) => (pps > 0 ? Math.min(45, 0.9 * Math.sqrt(pps)) : 0);
+function spawn(key, rate, dt, mk) { topo.acc[key] = (topo.acc[key] || 0) + rate * dt; while (topo.acc[key] >= 1) { topo.acc[key]--; topo.parts.push(mk()); } }
+function stepParticles(dt) {
+  const cPin = css("--pin"), cData = css("--data"), cAtt = css("--critical");
+  for (const l of ["leaf1", "leaf2"]) spawn("p" + l, vis((L.pin || 0) / 2), dt, () => ({ pts: P(l, "ctrl"), f: 0, v: 0.75, c: cPin, r: 3.2 }));
+  const via = (from) => { const s = pickSpine(); return s ? { pts: P(from, "leaf1", s, "leaf2", "web"), v: 0.32 } : { pts: P(from, "leaf1"), v: 0.9, die: 0.92 }; };
+  if (!["client", "leaf1", "leaf2", "web"].some(isOff)) spawn("c", vis(4), dt, () => ({ ...via("client"), f: 0, c: cData, r: 2.3 }));
+  if (L.attack.on) {
+    const dropped = levelOf(ATT) === 2;
+    spawn("a", vis((L.attack.rate || 100) * 0.6), dt, () => ({ ...(dropped ? { pts: P("att", "leaf1"), v: 0.9, die: 0.9 } : via("att")), f: 0, c: cAtt, r: 2.8 }));
+  }
+  for (const p of topo.parts) p.f += p.v * dt;
+  topo.parts = topo.parts.filter((p) => p.f < (p.die || 1));
+  if (topo.parts.length > 400) topo.parts.splice(0, topo.parts.length - 400);
+  let h = "";
+  for (const p of topo.parts) { const [x, y] = polyAt(p.pts, p.f); const op = p.die && p.die < 1 ? Math.max(0.15, 1 - (p.f / p.die) * 0.6) : 0.9; h += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.r}" fill="${p.c}" opacity="${op.toFixed(2)}"/>`; }
+  topo.gParts.innerHTML = h;
+}
+function routeText() {
+  const u = upSpines();
+  const off = ["spine1", "spine2"].filter((s) => L.spines[s] === "off");
+  if (["leaf1", "leaf2"].some(isOff)) return `<span class="warning">Đường leaf1 ↔ leaf2: chưa có số liệu — leaf đang tắt</span>`;
+  if (off.length) return `<span class="warning">Đường leaf1 ↔ leaf2: ${off.join(" + ")} đang tắt (VM chưa bật)</span>${u.length ? ` — chỉ còn ${u[0]}` : ""}`;
+  return u.length === 2 ? "Đường leaf1 ↔ leaf2: <b>spine1 + spine2</b> đều sống"
+    : u.length === 1 ? `Đường leaf1 ↔ leaf2: <b>${u[0] === "spine1" ? "spine2" : "spine1"} đang bị cắt VXLAN</b> — xem vm-client còn ra 200 không để biết leaf có tự chuyển sang ${u[0]} không`
+    : `<span class="critical">Cả 2 spine đều bị cắt — leaf1 ↔ leaf2 mất kết nối</span>`;
+}
+function renderTopo() {
+  const N = topo.nodes, cc = css("--critical"), ca = css("--accent"), cw = css("--warning");
+  N.ctrl.ring.setAttribute("stroke", L.cpu == null ? "transparent" : css("--" + lv(L.cpu, 25, 45)));
+  N.ctrl.t2.textContent = `CPU ${nf(L.cpu)}% · ${nf(L.pin)} Packet-In/s · API ${nf(L.api)} ms`;
+  for (const s of ["spine1", "spine2"]) { const d = L.spines[s] === "down"; N[s].g.style.opacity = isOff(s) ? "" : d ? 0.45 : 1; N[s].ring.setAttribute("stroke", d ? cc : "transparent"); }
+  for (const { a, b, e } of topo.lines) { const dead = L.spines[a] === "down" || L.spines[b] === "down"; e.style.stroke = dead ? cc : ""; e.style.opacity = dead ? 0.55 : ""; e.style.strokeDasharray = dead ? "3 6" : ""; }
+  $("#route").innerHTML = routeText();
+  for (const k in N) {
+    N[k].run.setAttribute("visibility", TERMS[k] && TERMS[k].open ? "visible" : "hidden"); N[k].g.classList.toggle("sel", UI.sel === k);
+    N[k].g.classList.toggle("off", isOff(k)); N[k].offTx.setAttribute("visibility", isOff(k) ? "visible" : "hidden");
+    if (isOff(k)) N[k].offTx.textContent = offLabel(k);
+  }
+  renderLabBanner();
+  let drop = "";
+  for (const [k, ip] of [["client", CLIENT], ["att", ATT]]) {
+    const l = levelOf(ip), n = N[k];
+    let txt = "", col = "";
+    if (l === 2) { txt = "CẤP 2 · DROP"; col = cc; }
+    else if (l === 1) { txt = "CẤP 1 · BYPASS"; col = ca; }
+    else if (L.ai.on && L.ai.top === ip && (L.ai.state === "SUSPECT" || L.ai.state === "MITIGATING")) { txt = "NGHI NGỜ"; col = cw; }
+    else if (ip === ATT && L.attack.on) { txt = "ĐANG CHẠY hping3"; col = cc; }
+    n.tag.setAttribute("visibility", txt ? "visible" : "hidden"); n.tag.bg.setAttribute("fill", col); n.tag.tx.textContent = txt;
+    n.ring.setAttribute("stroke", l === 2 ? cc : l === 1 ? ca : "transparent");
+    if (l === 2) { const x = NODES.leaf1.x + (NODES[k].x - NODES.leaf1.x) * 0.3, y = NODES.leaf1.y + (NODES[k].y - NODES.leaf1.y) * 0.3;
+      drop += `<g stroke="${cc}" stroke-width="3.5" stroke-linecap="round"><line x1="${x - 8}" y1="${y - 8}" x2="${x + 8}" y2="${y + 8}"/><line x1="${x - 8}" y1="${y + 8}" x2="${x + 8}" y2="${y - 8}"/></g>`; }
+  }
+  topo.gDrop.innerHTML = drop;
+  const kv = (id, v, cls, unit) => { const e = $(id); e.className = "v " + cls; e.innerHTML = `${v}<small>${unit}</small>`; };
+  kv("#k-pin", nf(L.pin), lv(L.pin, 30, 100), "gói/s");
+  kv("#k-cpu", nf(L.cpu), lv(L.cpu, 25, 45), "%");
+  kv("#k-api", nf(L.api), lv(L.api, 80, 200), "ms");
+  if (isOff("client")) kv("#k-http", "—", "", " vm-client tắt");
+  else kv("#k-http", L.httpCode === "200" ? nf(L.http, 1) : "lỗi", L.httpCode === "200" ? lv(L.http, 10, 30) : "critical", L.httpCode === "200" ? "ms · 200" : ` · mã ${L.httpCode || "000"}`);
+}
+
+// ------------------------------------------------------------------ bật / tắt lab
+function renderLabBanner() {
+  const off = offList(), job = L.lab, bn = $("#lab-off"), b = $("#btn-lab");
+  // Thành công: chỉ hiện 1 dòng tóm tắt trong 8 s (khi chính trang này thấy việc vừa xong), rồi ẩn hẳn.
+  // Lỗi: giữ danh sách các bước 4 phút để xem bước nào hỏng. Đang chạy: hiện từng bước.
+  if (job && job.busy) UI.labWasBusy = true;
+  if (job && !job.busy && job.ok && UI.labWasBusy) { UI.labWasBusy = false; UI.labDoneAt = Date.now(); }
+  const doneRecent = job && !job.busy && job.ok && UI.labDoneAt && Date.now() - UI.labDoneAt < 8000;
+  const showJob = job && job.steps && job.steps.length && (job.busy || (job.ok === false && L.ts - job.started < 240));
+  let h = "";
+  if (doneRecent && !showJob) {
+    const toSec = (t) => { const [a, b, c] = (t || "0:0:0").split(":").map(Number); return a * 3600 + b * 60 + c; };
+    let d = toSec(job.steps[job.steps.length - 1].t) - toSec(job.steps[0].t); if (d < 0) d += 86400;
+    const dur = d >= 60 ? `${Math.floor(d / 60)} phút ${d % 60} giây` : `${d} giây`;
+    h = `<div class="lo-row"><span class="dot on"></span><div class="lo-txt"><b style="display:inline">${job.action === "start" ? "Lab đã sẵn sàng" : "Đã tắt lab"}</b>
+      <span style="display:inline;margin-left:6px">· xong trong ${dur}</span></div></div>`;
+    if (!UI.labHideTimer) UI.labHideTimer = setTimeout(() => { UI.labHideTimer = null; render(); }, 8200);
+  }
+  const gceNote = L.gceErr ? `<span>Web chưa bật/tắt VM được (<code>${esc(L.gceErr)}</code>) — tạm dùng gcloud + lab_up.ps1.</span>` : "";
+  if (h) { /* dòng tóm tắt vừa xong */ }
+  else if (showJob) {
+    const start = job.action === "start";
+    const head = job.busy ? (start ? "Đang bật lab" : "Đang tắt lab") : !job.ok ? "Có bước bị lỗi" : start ? "Lab đã sẵn sàng" : "Đã tắt lab";
+    const sub = job.busy ? (start ? "Thường mất 3–5 phút. Có thể rời trang, việc vẫn chạy tiếp." : "Đang dừng chương trình và tắt máy.")
+      : !job.ok ? "Xem bước màu đỏ bên dưới." : start ? "Có thể bắt đầu demo." : "vm-attacker vẫn chạy để giữ trang web này.";
+    const steps = job.steps.map((s, i) => {
+      const now = job.busy && i === job.steps.length - 1;
+      const ok = s.ok === false ? false : s.ok || !now;      // bước không ghi kết quả mà đã qua = xong
+      const cls = ok === false ? "fail" : now ? "now" : "done";
+      return `<li class="${cls}"><span class="dot ${ok === false ? "crit" : now ? "" : "on"}"></span><time>${s.t}</time><span>${esc(s.msg)}</span></li>`;
+    }).join("");
+    h = `<div class="lo-row"><div class="lo-txt"><b>${head}</b><span>${sub}</span>${gceNote}</div></div><ul class="lo-steps">${steps}</ul>`;
+  } else if (off.length) {
+    const labOff = LAB_KEYS.every(isOff);
+    const head = labOff ? "Lab đang tắt" : `${off.length} máy chưa bật`;
+    const sub = labOff ? "Bật lab để có số liệu trực tiếp và mở được terminal. Mất khoảng 3–5 phút."
+      : `Chưa bật: ${off.map((k) => NODES[k].name.replace("vm-", "")).join(", ")}.`;
+    h = `<div class="lo-row"><div class="lo-txt"><b>${head}</b><span>${sub}</span>${gceNote}</div>
+      ${L.gceErr ? "" : `<button class="btn primary" data-lab="start">Bật lab</button>`}</div>`;
+  }
+  bn.hidden = !h;
+  if (bn._h !== h) { bn.innerHTML = h; bn._h = h; }
+  const busy = job && job.busy;
+  b.hidden = (!!L.gceErr && !busy) || (!busy && !showJob && off.length > 0 && !labAllRunning());   // băng đã có nút Bật lab
+  b.disabled = !!busy;
+  b.textContent = busy ? (job.action === "start" ? "Đang bật lab…" : "Đang tắt lab…") : labAllRunning() ? "Tắt lab" : "Bật lab";
+  b.className = "btn " + (busy ? "" : labAllRunning() ? "danger" : "primary");
+  b.dataset.lab = labAllRunning() ? "stop" : "start";
+}
+async function labAction(action) {
+  if (action === "stop" && !confirm("Tắt 7 VM của lab (giữ vm-attacker vì nó chạy web này)?\n\nCác chương trình đang chạy (tấn công, module AI, bộ thu) sẽ bị dừng trước, module AI tự gỡ rule. Bật lại bằng nút “Bật lab”.")) return;
+  const r = await fetch(`/api/lab/${action}`, { method: "POST" }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e) }));
+  if (!r.ok) { toast("Không thực hiện được: " + (r.error || "?"), 5000); return; }
+  if (L.lab) Object.assign(L.lab, { busy: true, action, steps: [{ t: "", msg: "Đã gửi yêu cầu…", ok: null }], started: L.ts });
+  else L.lab = { busy: true, action, steps: [{ t: "", msg: "Đã gửi yêu cầu…", ok: null }], started: L.ts, ok: null };
+  render();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-lab]");
+  if (t && !t.disabled) requireAuth(() => labAction(t.dataset.lab));
+});
+
+// ------------------------------------------------------------------ dải dưới
+const STATES = ["NORMAL", "SUSPECT", "MITIGATING", "RECOVERING"], VI = { NORMAL: "Bình thường", SUSPECT: "Nghi ngờ", MITIGATING: "Giảm thiểu", RECOVERING: "Phục hồi" };
+function renderBrain() {
+  if (!L.ai.on) { $("#brain").innerHTML = `<p style="margin:4px 0;color:var(--text-2)">Module AI đang <b>tắt</b> trên vm-controller. Bấm <b>vm-controller</b> → Hành động nhanh → “Bật module AI”.</p>`; return; }
+  const p = L.ai.prob;
+  const tg = [...new Set(L.rules.map((r) => r.src))].map((ip) => `${short(ip)} (cấp ${levelOf(ip)})`).join(", ") || "—";
+  $("#brain").innerHTML = `
+    <div class="prob-row"><span>Xác suất tấn công (cửa sổ 10 s)</span><b>${p == null ? "…" : nf(p * 100) + "%"}</b></div>
+    <div class="bar"><span style="width:${p == null ? 0 : p * 100}%;background:var(${p != null && p >= 0.5 ? "--critical" : "--accent"})"></span><i title="ngưỡng 0,5"></i></div>
+    <div class="steps">${STATES.map((s) => `<div class="${s} ${L.ai.state === s ? "on" : ""}">${VI[s]}</div>`).join("")}</div>
+    <dl class="facts"><dt>Nguồn đang xử lý</dt><dd>${tg}</dd><dt>Mô hình</dt><dd>${L.ai.model === "primary" ? "chính · 30 đặc trưng" : L.ai.model === "fallback" ? "dự phòng · controller" : "đang gom dữ liệu…"}</dd></dl>`;
+}
+function renderSpark() {
+  const W = 300, H = 86, h = UI.hist, svg = $("#spark");
+  if (!h.length) return;
+  const maxP = Math.max(50, ...h.map((x) => x.pin)), x = (i) => W - (h.length - 1 - i) * (W / 59);
+  const yP = (v) => H - 4 - (v / maxP) * (H - 10), yC = (v) => H - 4 - (v / 100) * (H - 10);
+  const line = (f) => h.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${f(d).toFixed(1)}`).join("");
+  svg.innerHTML = `<line class="gl" x1="0" x2="${W}" y1="${H - 4}" y2="${H - 4}"/><line class="gl" x1="0" x2="${W}" y1="${yP(maxP)}" y2="${yP(maxP)}"/>
+    <text class="ax" x="2" y="${yP(maxP) + 10}">${nf(maxP)}</text>
+    <path d="${line((d) => yC(d.cpu))}" fill="none" stroke="${css("--accent")}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+    <path d="${line((d) => yP(d.pin))}" fill="none" stroke="${css("--pin")}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $("#sp-pin").textContent = nf(L.pin); $("#sp-cpu").textContent = nf(L.cpu);
+}
+function evText(e) {
+  const ipOf = (fid) => fid.replace(/^aig-l[12]-/, "").replace(/-/g, ".");
+  switch (e.event) {
+    case "start": return [`Bật module AI (${e.mode === "mitigate" ? "giảm thiểu" : "chỉ phát hiện"})`, "k-ok"];
+    case "stop": return ["Tắt module AI", ""];
+    case "state": return [`${VI[e.frm] || e.frm} → <b>${VI[e.to] || e.to}</b>${e.prob != null ? ` (p = ${nf(e.prob, 2)})` : ""}${e.reason ? " — " + e.reason : ""}`, e.to === "MITIGATING" ? "k-crit" : e.to === "NORMAL" ? "k-ok" : "k-warn"];
+    case "target": return [`Quy kết nguồn <b>${short(e.ip)}</b> — ${nf(e.excess_pin)} Packet-In vượt mức nền`, "k-warn"];
+    case "rule_install": return [`Cài <b>cấp ${e.level}</b> ${e.level === 2 ? "drop" : "bypass"} cho ${short(ipOf(e.flow_id))} — lên switch sau ${nf(e.on_switch_s, 1)} s`, "k-install"];
+    case "rule_remove": return [`Gỡ ${e.flow_id.includes("-l2-") ? "cấp 2" : "cấp 1"} của ${short(ipOf(e.flow_id))} — ${e.why || ""}`, "k-ok"];
+    case "hold": return [`Giữ rule: nguồn còn gửi ${nf(e.hit_pps, 1)} gói/s`, "k-warn"];
+    case "step_down": return [`Hạ bậc ${(e.ips || []).map(short).join(", ")}: bỏ drop, giữ cấp 1`, "k-install"];
+    case "escalation_blocked": return [`Chặn nâng cấp 2 cho ${short(e.ip)}`, "k-warn"];
+    case "dp_feed": return [`Kênh đặc trưng từ leaf1: ${e.ok ? "OK" : "MẤT"} — mô hình ${e.model === "primary" ? "chính" : "dự phòng"}`, ""];
+    default: return [e.event, ""];
+  }
+}
+function renderLog() {
+  const ev = (L.events || []).slice(-40).reverse();
+  $("#log").innerHTML = ev.length ? ev.map((e) => { const [t, c] = evText(e); return `<li><time>${(e.ts || "").slice(11, 19)}</time><span class="${c}">${t}</span></li>`; }).join("")
+    : `<li><span class="empty">Chưa có sự kiện. Giờ là UTC (giờ Việt Nam = UTC + 7).</span></li>`;
+}
+
+// ------------------------------------------------------------------ terminal thật (xterm.js)
+const TERMS = {};
+function termFor(k) {
+  if (TERMS[k] && TERMS[k].open) return TERMS[k];
+  const box = document.createElement("div"); box.className = "xt";
+  const term = new Terminal({ fontFamily: css("--mono") || "monospace", fontSize: 13, cursorBlink: true, scrollback: 3000,
+    theme: { background: css("--term-bg") || "#0d0d0c", foreground: css("--term-fg") || "#d8d7d0" } });
+  const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(box);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/term/${k}`);
+  ws.binaryType = "arraybuffer";
+  const T = { term, ws, fit, box, open: true, queue: [] };
+  ws.onopen = () => { try { fit.fit(); } catch (_) {} ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })); T.queue.forEach((d) => ws.send(JSON.stringify({ type: "input", data: d }))); T.queue = []; };
+  ws.onmessage = (m) => term.write(typeof m.data === "string" ? m.data : new Uint8Array(m.data));
+  ws.onclose = (ev) => { T.open = false; if (ev.code === 4401) { delete TERMS[k]; setAuthed(false); return; } term.write("\r\n\x1b[90m[phiên SSH đã đóng — bấm lại vào máy để mở phiên mới]\x1b[0m\r\n"); render(); };
+  term.onData((d) => send(T, d));
+  term.onResize(({ cols, rows }) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: "resize", cols, rows })); });
+  TERMS[k] = T;
+  return T;
+}
+function send(T, data) { if (T.ws.readyState === 1) T.ws.send(JSON.stringify({ type: "input", data })); else T.queue.push(data); }
+function typeCmd(k, cmd) { const T = termFor(k); send(T, cmd + "\r"); UI.sel = k; UI.tab = "term"; renderDrawer(); }
+function ctrlC(k) { if (TERMS[k] && TERMS[k].open) send(TERMS[k], "\x03"); }
+
+// ------------------------------------------------------------------ ngăn kéo
+const DET = "cd ~/aiguard-app/realtime && sudo ~/aiguard-venv/bin/python detector.py --model ~/aiguard-app/models/detector_rf.joblib --telemetry-module ~/aiguard-tools/telemetry_collector_a03.py --password admin --out-dir /tmp/aiguard-live/$(date +%s)";
+const QA = {
+  att: [
+    { t: "SYN flood 200 gói/s", d: "Mỗi gói SYN là một luồng mới → mỗi gói gây Packet-In. Chỉ nhắm vm-web.", c: "sudo hping3 -S -p 8080 -i u5000 -q 192.168.200.12" },
+    { t: "SYN flood 50 gói/s (yếu)", d: "Tấn công nhẹ — xem AI có còn bắt được không.", c: "sudo hping3 -S -p 8080 -i u20000 -q 192.168.200.12" },
+    { t: "Dừng tấn công", d: "Gửi Ctrl+C cho hping3, in thống kê số gói bị chặn.", stop: true },
+  ],
+  ctrl: [
+    { t: "Bật module AI (giảm thiểu + drop)", d: "Đợi ~2 phút học mức nền trước khi tấn công.", c: DET + " --mode mitigate --allow-drop" },
+    { t: "Bật module AI (chỉ phát hiện)", d: "Chỉ báo, không cài rule.", c: DET + " --mode detect" },
+    { t: "Tắt module AI", d: "Ctrl+C — module tự gỡ mọi rule đã cài.", stop: true },
+  ],
+  leaf1: [
+    { t: "Chạy bộ thu đặc trưng (gửi cho AI)", d: "Bắt buộc để AI dùng mô hình chính.", c: "sudo python3 ~/scenarios/vm-leaf/dataplane_collector.py --out /tmp/dp-$(date +%s).csv --samples 100000 --push 10.10.0.10:47000" },
+    { t: "Xem rule AI đang cài", d: "priority 700 = cấp 1, 800 = cấp 2.", c: "sudo ovs-ofctl -O OpenFlow13 dump-flows br-sdn | grep 0xa1b" },
+    { t: "Xem group ECMP / failover", d: "Bộ đếm theo bucket: gói đang đi qua uplink nào.", c: "sudo ovs-ofctl -O OpenFlow13 dump-group-stats br-sdn" },
+    { t: "Trạng thái chế độ reactive", d: "Phải có 10 rule.", c: "sudo bash ~/scenarios/vm-leaf/reactive_mode.sh status" },
+    { t: "Dừng chương trình đang chạy", d: "Ctrl+C.", stop: true },
+  ],
+  leaf2: [{ t: "Trạng thái chế độ reactive", d: "leaf2 có 5 rule.", c: "sudo bash ~/scenarios/vm-leaf/reactive_mode.sh status" }],
+  client: [
+    { t: "Truy cập web liên tục", d: "Mỗi giây 1 lần: 200 = thành công.", c: 'while true; do curl -s -o /dev/null -w "%{http_code}  %{time_total}s\\n" --interface 192.168.200.11 --max-time 3 http://192.168.200.12:8080/; sleep 1; done' },
+    { t: "Ping nhanh tới web (5 gói/s)", d: "Dùng khi thử cắt spine: đếm số gói mất.", c: "ping -i 0.2 192.168.200.12" },
+    { t: "Dừng", d: "Ctrl+C.", stop: true },
+  ],
+  web: [{ t: "Kiểm tra dịch vụ", d: "Web (8080) và echo UDP phải active.", c: "systemctl is-active sdn-web aiguard-udp-echo" }],
+  spine1: [
+    { t: "Cắt spine1 (chặn VXLAN)", d: "Giả lập spine1 hỏng: chặn UDP 4789 trên spine1. SSH vẫn sống, bật lại được ngay.", power: "down" },
+    { t: "Khôi phục spine1", d: "Gỡ luật chặn VXLAN.", power: "up" },
+    { t: "Xem kết nối controller", d: "is_connected: true = spine đang nói chuyện với ODL.", c: "sudo ovs-vsctl show" },
+  ],
+  spine2: [
+    { t: "Cắt spine2 (chặn VXLAN)", d: "Giả lập spine2 hỏng: chặn UDP 4789 trên spine2.", power: "down" },
+    { t: "Khôi phục spine2", d: "Gỡ luật chặn VXLAN.", power: "up" },
+    { t: "Xem kết nối controller", d: "is_connected: true = spine đang nói chuyện với ODL.", c: "sudo ovs-vsctl show" },
+  ],
+};
+const _spineBusy = {};
+async function spinePower(k, action) {
+  if (_spineBusy[k]) return;
+  const other = k === "spine1" ? "spine2" : "spine1";
+  if (action === "down") {
+    const msg = L.spines[other] === "down"
+      ? `${other} ĐANG bị cắt. Cắt thêm ${k} thì leaf1 ↔ leaf2 MẤT KẾT NỐI hoàn toàn (người dùng không vào được web).\n\nVẫn cắt ${k}?`
+      : `Cắt ${k}: chặn VXLAN trên ${k} để giả lập spine hỏng. Xem vm-client còn vào được web không (leaf có tự chuyển sang ${other} không).\n\nCắt ${k}?`;
+    if (!confirm(msg)) return;
+  }
+  _spineBusy[k] = true; renderDrawer();
+  toast(`${action === "down" ? "Đang cắt" : "Đang khôi phục"} ${k}…`);
+  const r = await fetch(`/api/spine/${k}/${action}`, { method: "POST" }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e) }));
+  if (r.ok) L.spines[k] = r.state;
+  _spineBusy[k] = false;
+  toast(r.ok ? `${k}: ${r.state === "down" ? "ĐÃ CẮT (chặn VXLAN)" : "đã khôi phục"}` : `Lỗi: ${r.error || r.state}`, 5000);
+  render(); renderDrawer();
+}
+function select(k) { UI.sel = k; renderDrawer(); render(); }
+function renderDrawer() {
+  const dr = $("#drawer");
+  if (!UI.sel) { dr.innerHTML = `<div class="empty-dr"><b>Bấm vào một máy trên sơ đồ</b>Ngăn này mở terminal SSH thật vào máy đó, các nút hành động nhanh và số liệu trực tiếp.</div>`; return; }
+  const k = UI.sel, n = NODES[k];
+  dr.innerHTML = `
+    <div class="dr-head"><div class="dr-ico" aria-hidden="true">${n.name.replace("vm-", "").slice(0, 2).toUpperCase()}</div>
+      <div class="dr-title"><b>${n.name}</b><span>${n.ip}</span></div><span class="dr-role">${n.role}</span></div>
+    <div class="tabs" role="tablist">${[["term", "Terminal"], ["qa", "Hành động nhanh"], ["info", "Thông tin"]].map(([id, t]) => `<button role="tab" data-tab="${id}" aria-selected="${UI.tab === id}">${t}</button>`).join("")}</div>
+    <div class="panel" id="panel"></div>`;
+  dr.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => { UI.tab = b.dataset.tab; renderDrawer(); }));
+  const p = $("#panel");
+  if (UI.tab === "term" && !UI.authed) {
+    p.innerHTML = `<div class="locked"><b>🔒 Terminal cần đăng nhập</b>Xem số liệu ở tab Thông tin thì không cần. Mở terminal SSH vào ${n.name} cần mật khẩu của nhóm.<br><button class="btn primary" id="lock-login">Đăng nhập</button></div>`;
+    $("#lock-login").addEventListener("click", () => requireAuth(() => renderDrawer()));
+  } else if (UI.tab === "term") {
+    const T = termFor(k);
+    p.appendChild(T.box);
+    const tools = document.createElement("div"); tools.className = "term-tools";
+    tools.innerHTML = `<button class="btn" id="t-c">Ctrl+C</button>` + (QA[k] || []).filter((q) => q.c).map((q, i) => `<button class="chip-cmd" data-i="${i}" title="${esc(q.c)}">${esc(q.t)}</button>`).join("");
+    p.appendChild(tools);
+    $("#t-c").addEventListener("click", () => ctrlC(k));
+    tools.querySelectorAll(".chip-cmd").forEach((b) => b.addEventListener("click", () => { const q = QA[k].filter((x) => x.c)[+b.dataset.i]; send(T, q.c); T.term.focus(); }));
+    requestAnimationFrame(() => { try { T.fit.fit(); } catch (_) {} T.term.focus(); });
+  } else if (UI.tab === "qa") {
+    const isDown = L.spines[k] === "down", busy = !!_spineBusy[k];
+    const label = (q) => (q.power === "down" ? (busy ? "Đang xử lý…" : isDown ? "Đã cắt" : "Cắt")
+      : q.power === "up" ? (busy ? "Đang xử lý…" : isDown ? "Khôi phục" : "Đang sống") : q.stop ? "Dừng" : "Chạy");
+    const dis = (q) => isOff(k) || (q.power && (busy || (q.power === "down" && isDown) || (q.power === "up" && !isDown)));
+    const status = isOff(k)
+      ? `<div class="status-line" style="margin-bottom:8px"><span class="dot crit"></span><b>${n.name} đang TẮT</b>&nbsp;— bật VM trước khi dùng các nút dưới.</div>`
+      : (k === "spine1" || k === "spine2")
+      ? `<div class="status-line" style="margin-bottom:8px"><span class="dot ${isDown ? "crit" : "on"}"></span>Trạng thái hiện tại: <b style="margin-left:4px">${isDown ? "ĐANG BỊ CẮT (chặn VXLAN)" : "đang sống"}</b></div>` : "";
+    p.innerHTML = `${status}<div class="qa">${(QA[k] || []).map((q, i) => `<div class="qa-item"><div class="row"><b>${q.t}</b>
+      <button class="btn ${q.stop || q.power === "down" ? "danger" : "primary"}" data-i="${i}" ${dis(q) ? "disabled" : ""}>${label(q)}</button></div><p>${q.d}</p>${q.c ? `<code>$ ${esc(q.c)}</code>` : ""}</div>`).join("")}</div>
+      <p style="font-size:12px;color:var(--muted);margin:10px 0 0">Nút “Chạy” gõ đúng lệnh bên dưới vào terminal THẬT của máy này rồi chuyển sang tab Terminal.</p>`;
+    p.querySelectorAll(".qa-item .btn").forEach((b) => b.addEventListener("click", () => {
+      const q = QA[k][+b.dataset.i];
+      requireAuth(() => {
+        if (q.power) return spinePower(k, q.power);
+        if (q.stop) { ctrlC(k); toast(`Đã gửi Ctrl+C tới ${NODES[k].name}`); return; }
+        typeCmd(k, q.c);
+      });
+    }));
+  } else renderInfo();
+}
+function renderInfo() {
+  const p = $("#panel"); if (!p || UI.tab !== "info") return;
+  const k = UI.sel, line = (on, txt, cls) => `<div class="status-line"><span class="dot ${cls || (on ? "on" : "")}"></span>${txt}</div>`;
+  const err = L.errors[k] ? line(false, "Lỗi lấy số liệu: " + esc(L.errors[k]), "crit") : "";
+  let h = "";
+  if (k === "ctrl") h = `<div class="info-grid"><div class="kpi"><div class="k">Packet-In/s</div><div class="v ${lv(L.pin, 30, 100)}">${nf(L.pin)}</div></div>
+    <div class="kpi"><div class="k">CPU ODL</div><div class="v ${lv(L.cpu, 25, 45)}">${nf(L.cpu)}%</div></div><div class="kpi"><div class="k">RESTCONF</div><div class="v ${lv(L.api, 80, 200)}">${nf(L.api)} ms</div></div>
+    <div class="kpi"><div class="k">Module AI</div><div class="v" style="font-size:14px">${L.ai.on ? VI[L.ai.state] : "tắt"}</div></div></div>
+    <p style="font-size:12px;color:var(--muted)">Packet-In/s đếm từ bộ đếm của rule reactive trên leaf1 + leaf2 (mỗi gói khớp = 1 Packet-In).</p>`;
+  else if (k === "att") h = `${line(!L.attack.on, L.attack.on ? `Đang chạy hping3 (${L.attack.rate ? L.attack.rate + " gói/s" : "?"})` : "Không có tấn công", L.attack.on ? "crit" : "on")}
+    ${line(true, `Bị AI xử lý: ${levelOf(ATT) === 2 ? "cấp 2 · drop" : levelOf(ATT) === 1 ? "cấp 1 · bypass" : "chưa"}`)}${L.attack.cmd ? `<code style="font:11px var(--mono);color:var(--muted)">${esc(L.attack.cmd)}</code>` : ""}`;
+  else if (k === "leaf1") h = `<table class="rules"><thead><tr><th>Rule AI (nguồn)</th><th>Cấp</th><th>Gói khớp</th></tr></thead><tbody>
+    ${L.rules.length ? L.rules.map((r) => `<tr><td>${r.src}</td><td><span class="lvl l${r.level}">${r.level === 2 ? "cấp 2 · drop" : "cấp 1 · bypass"}</span></td><td>${nf(r.pkts)}</td></tr>`).join("") : `<tr><td colspan="3" style="font-family:var(--font);color:var(--muted)">Chưa có rule nào.</td></tr>`}</tbody></table>`;
+  else if (k === "client") h = `${line(L.httpCode === "200", `HTTP tới web: ${L.httpCode === "200" ? "200 · " + nf(L.http, 1) + " ms" : "lỗi (" + (L.httpCode || "000") + ")"}`, L.httpCode === "200" ? "on" : "crit")}${line(true, `Bị AI xử lý: ${levelOf(CLIENT) ? "cấp " + levelOf(CLIENT) : "không"}`)}`;
+  else if (k === "spine1" || k === "spine2") h = `${line(L.spines[k] !== "down", L.spines[k] === "down" ? "VXLAN đang bị CHẶN (giả lập spine hỏng)" : "VXLAN hoạt động", L.spines[k] === "down" ? "crit" : "on")}<p style="font-size:12px;color:var(--muted);margin:8px 0 0">${routeText()}</p>`;
+  else h = line(true, "Đang theo dõi qua SSH nội bộ");
+  p.innerHTML = isOff(k) ? line(false, `<b>${NODES[k].name} đang TẮT</b> — chưa có số liệu, terminal không mở được. Bấm “Bật lab” ở đầu trang.`, "crit") : h + err;
+}
+
+// ------------------------------------------------------------------ vòng lặp
+function render() { renderTopo(); renderBrain(); renderSpark(); renderLog(); renderInfo(); }
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let last = performance.now();
+function frame(now) { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!REDUCED) stepParticles(dt); requestAnimationFrame(frame); }
+buildTopo(); renderDrawer(); render(); connectState(); requestAnimationFrame(frame); checkAuth();
+$("#btn-auth").addEventListener("click", async () => {
+  if (UI.authed) { await fetch("/logout"); for (const k in TERMS) try { TERMS[k].ws.close(); } catch (_) {} ; setAuthed(false); toast("Đã đăng xuất — vẫn xem được topo và số liệu."); }
+  else requireAuth(() => toast("Đã đăng nhập — có thể mở terminal và chạy lệnh."));
+});
+$("#auth-cancel").addEventListener("click", () => { _authNext = null; $("#auth-dlg").close(); });
+$("#auth-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("#auth-pw").value }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); $("#auth-err").textContent = j.error || "Sai mật khẩu."; return; }
+  $("#auth-dlg").close(); setAuthed(true); const f = _authNext; _authNext = null; if (f) f();
+});
+$("#btn-stop").addEventListener("click", () => requireAuth(stopAll));
+async function stopAll() {
+  for (const k in TERMS) ctrlC(k);
+  for (const s of ["spine1", "spine2"]) if (L.spines[s] === "down") await spinePower(s, "up");
+  toast("Đã gửi Ctrl+C tới mọi terminal và khôi phục spine.");
+}
+window.addEventListener("resize", () => { for (const k in TERMS) try { TERMS[k].fit.fit(); } catch (_) {} });
+const root = document.documentElement;
+try { const th = localStorage.getItem("aiguard-console-theme"); if (th) root.dataset.theme = th; } catch (_) {}
+$("#btn-theme").addEventListener("click", () => {
+  const cur = root.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  root.dataset.theme = cur === "light" ? "dark" : "light";
+  try { localStorage.setItem("aiguard-console-theme", root.dataset.theme); } catch (_) {}
+  render();
+});
+</script>
+</body>
+</html>
