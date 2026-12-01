@@ -28,7 +28,7 @@
     --line: #d9d8d0; --grid: #e7e6df;
     --text: #0b0b0b; --text-2: #52514e; --muted: #7a7970;
     --accent: #2a78d6; --accent-ink: #ffffff;
-    --pin: #eb6834; --data: #a9a89f;
+    --pin: #eb6834; --data: #a9a89f; --warning: #8f6200;
     --term-bg: #16161a; --term-fg: #e4e3dc; --term-dim: #8a897f;
   }
 }
@@ -38,7 +38,7 @@
   --line: #d9d8d0; --grid: #e7e6df;
   --text: #0b0b0b; --text-2: #52514e; --muted: #7a7970;
   --accent: #2a78d6; --accent-ink: #ffffff;
-  --pin: #eb6834; --data: #a9a89f;
+  --pin: #eb6834; --data: #a9a89f; --warning: #8f6200;
   --term-bg: #16161a; --term-fg: #e4e3dc; --term-dim: #8a897f;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -449,12 +449,13 @@ function renderTopo() {
   }
   renderLabBanner();
   let drop = "";
+  const suspects = aiSuspects();
   for (const [k, ip] of [["client", CLIENT], ["att", ATT]]) {
     const l = levelOf(ip), n = N[k];
     let txt = "", col = "";
     if (l === 2) { txt = "CẤP 2 · DROP"; col = cc; }
     else if (l === 1) { txt = "CẤP 1 · BYPASS"; col = ca; }
-    else if (L.ai.on && L.ai.top === ip && (L.ai.state === "SUSPECT" || L.ai.state === "MITIGATING")) { txt = "NGHI NGỜ"; col = cw; }
+    else if (L.ai.on && suspects.has(ip)) { txt = "NGHI NGỜ"; col = cw; }   // AI đã quy kết, rule chưa lên switch
     else if (ip === ATT && L.attack.on) { txt = "ĐANG CHẠY hping3"; col = cc; }
     n.tag.setAttribute("visibility", txt ? "visible" : "hidden"); n.tag.bg.setAttribute("fill", col); n.tag.tx.textContent = txt;
     n.ring.setAttribute("stroke", l === 2 ? cc : l === 1 ? ca : "transparent");
@@ -468,6 +469,19 @@ function renderTopo() {
   kv("#k-api", nf(L.api), lv(L.api, 80, 200), "ms");
   if (isOff("client")) kv("#k-http", "—", "", " vm-client tắt");
   else kv("#k-http", L.httpCode === "200" ? nf(L.http, 1) : "lỗi", L.httpCode === "200" ? lv(L.http, 10, 30) : "critical", L.httpCode === "200" ? "ms · 200" : ` · mã ${L.httpCode || "000"}`);
+}
+
+// Máy AI THẬT SỰ quy kết: lấy từ sự kiện "target" của module (Engine), bỏ khi rule của máy đó bị gỡ hoặc AI về
+// Bình thường. KHÔNG dùng cột top_src của decisions.csv: cột đó chỉ ghi máy đang gửi nhiều Packet-In nhất trong chu kỳ —
+// khi .13 đã bị chặn cấp 1 thì máy đó thành .11 (curl của người dùng) dù AI không hề nhắm .11.
+function aiSuspects() {
+  const s = new Set();
+  for (const e of L.events || []) {
+    if (e.event === "start" || e.event === "stop" || (e.event === "state" && e.to === "NORMAL")) s.clear();
+    else if (e.event === "target" && e.ip) s.add(e.ip);
+    else if (e.event === "rule_remove" && e.flow_id) s.delete(e.flow_id.replace(/^aig-l[12]-/, "").replace(/-/g, "."));
+  }
+  return s;
 }
 
 // ------------------------------------------------------------------ bật / tắt lab
