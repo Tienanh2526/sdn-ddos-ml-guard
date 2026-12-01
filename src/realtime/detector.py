@@ -325,7 +325,11 @@ class Engine:
             if ev >= t.get("ev", 0):
                 t["doubt"] = True
         self.cyc_since_target = 0
-        self.targets[ip] = {"level": 1, "t1": self.clock(), "doubt": False, "l1_only": not primary, "ev": ev}
+        # tốc độ tấn công ước lượng lúc quy kết (Packet-In vượt nền / độ dài cửa sổ bằng chứng) — mốc so sánh
+        # để biết sau này nguồn còn "đang tấn công" hay chỉ còn lưu lượng hợp lệ
+        win_s = (self.hist.maxlen or 5) * getattr(self.a, "interval_s", 2.0)
+        self.targets[ip] = {"level": 1, "t1": self.clock(), "doubt": False, "l1_only": not primary, "ev": ev,
+                            "atk_pps": ev / win_s}
         self.log("target", ip=ip, share=round(share, 2), excess_pin=ev, primary=primary,
                  base_pin_per_cycle={k: round(v, 2) for k, v in self.base.items()})
         self._install(bypass_flow("aig-l1-" + ip.replace(".", "-"), node, in_port, ip, uplink,
@@ -400,8 +404,23 @@ class Engine:
                     # vẫn có người dùng) -> không giữ DROP khi mô hình đã thấy bình thường. Về cấp 1: máy dùng
                     # mạng lại được, controller vẫn không nhận Packet-In từ máy đó; tấn công quay lại thì đặc
                     # trưng mặt phẳng dữ liệu vẫn thấy -> xác nhận -> nâng cấp 2 lại ngay (t1 giữ nguyên).
-                    if any(t["level"] == 2 for t in self.targets.values()):
-                        action = self._step_down()
+                    #
+                    # Giữ DROP khi nguồn VẪN ĐANG TẤN CÔNG (29/11, demo trên web): DROP chặn hết gói tấn công nên mô
+                    # hình thấy "bình thường" -> trước đây cứ ~1 phút lại hạ bậc -> tấn công lộ ra -> tái phát -> DROP lại
+                    # (vòng lặp DROP <-> cấp 1, mỗi lần nhả thì SYN-ACK lại sinh Packet-In ở leaf2). Rule còn khớp
+                    # >= stepdown_ratio x tốc độ lúc quy kết = vẫn tấn công -> giữ DROP tới khi máy đó ngừng gửi.
+                    # Chỉ còn vài gói/s (lưu lượng hợp lệ của máy bị lợi dụng, A04/A06-S) -> hạ bậc như cũ.
+                    l2 = {ip: t for ip, t in self.targets.items() if t["level"] == 2}
+                    if l2:
+                        ratio = getattr(a, "stepdown_ratio", 0.25)
+                        still = [ip for ip, t in l2.items() if pps >= ratio * t.get("atk_pps", 0.0)]
+                        if still:
+                            self.log("keep_drop", ips=still, hit_pps=round(pps, 1),
+                                     atk_pps=round(max(l2[ip].get("atk_pps", 0.0) for ip in still), 1),
+                                     why="nguồn vẫn tấn công — giữ DROP tới khi máy đó ngừng gửi")
+                            action = "keep drop"
+                        else:
+                            action = self._step_down()
                 else:
                     if self.rules:
                         self._remove_all("hết tấn công" + (f" (rule khớp {pps:.1f} gói/s)" if pps is not None else ""))
@@ -430,6 +449,8 @@ def main():
     ap.add_argument("--base-alpha", type=float, default=0.05, help="hệ số EWMA mức nền Packet-In mỗi nguồn")
     ap.add_argument("--hit-pps", type=float, default=2.0,
                     help="rule còn bị khớp >= mức này (gói/s) thì chưa gỡ dù mô hình thấy bình thường")
+    ap.add_argument("--stepdown-ratio", type=float, default=0.25,
+                    help="chỉ hạ bậc DROP khi rule khớp < tỉ lệ này x tốc độ lúc quy kết (còn trên = vẫn tấn công, giữ DROP)")
     ap.add_argument("--clear-cycles", type=int, default=5, help="số chu kỳ âm liên tiếp để coi là hết tấn công")
     ap.add_argument("--recover-s", type=float, default=30.0)
     ap.add_argument("--rule-idle", type=int, default=60, help="rule tự gỡ sau N giây không còn gói khớp")
@@ -471,6 +492,7 @@ def main():
     sniff = PacketInSniffer(args.iface); sniff.start()
     dp = DataPlaneReceiver(args.dp_port); dp.start()
     odl = ODL(password=args.password) if args.mode == "mitigate" else None
+    args.interval_s = INTERVAL
     eng = Engine(args, odl, log)
 
     stop = {"flag": False}

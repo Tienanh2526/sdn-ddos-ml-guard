@@ -136,6 +136,24 @@ def test_step_down_releases_drop_on_host_with_legit_traffic():
     assert l2 in odl.flows, "tái phát -> phải lên cấp 2 lại"
 
 
+def test_keep_drop_while_attack_continues():
+    """Demo web 29/11: hping3 xả liên tục, DROP chặn hết nên mô hình thấy 'bình thường'. Trước đây cứ ~1 phút lại
+    hạ bậc -> tái phát -> DROP lại (vòng lặp). Nay: nguồn còn gửi gần như cũ -> GIỮ DROP; tắt tấn công -> gỡ."""
+    eng, odl, ev, clock = make()
+    run(eng, odl, clock, 120, 0.1, {LEGIT: 6})
+    run(eng, odl, clock, 40, 0.95, {LEGIT: 6, ATT: 400}, {ATT: 200})   # SYN flood 200 gói/s -> cấp 1 -> cấp 2
+    l2 = "aig-l2-" + ATT.replace(".", "-")
+    assert l2 in odl.flows, "phải lên cấp 2"
+    run(eng, odl, clock, 300, 0.1, {LEGIT: 6}, {ATT: 193})              # vẫn tấn công 5 phút, mô hình "bình thường"
+    assert not any(k == "step_down" for _, k, _ in ev), "không được hạ bậc khi nguồn vẫn tấn công"
+    assert any(k == "keep_drop" for _, k, _ in ev), "phải ghi keep_drop"
+    assert l2 in odl.flows, "DROP phải còn suốt lúc tấn công"
+    assert sum(1 for c in odl.calls if c == ("PUT", l2)) == 1, "không được cài lại DROP nhiều lần (vòng lặp)"
+    run(eng, odl, clock, 120, 0.1, {LEGIT: 6})                          # tắt hping3 trên máy attacker
+    assert not odl.flows, f"tắt tấn công -> phải gỡ hết: {list(odl.flows)}"
+    assert eng.state == "NORMAL", eng.state
+
+
 def test_no_action_on_normal():
     eng, odl, ev, clock = make()
     run(eng, odl, clock, 600, 0.1, {LEGIT: 60})

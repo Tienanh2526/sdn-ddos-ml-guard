@@ -581,6 +581,7 @@ function evText(e) {
     case "rule_remove": return [`Gỡ ${e.flow_id.includes("-l2-") ? "cấp 2" : "cấp 1"} của ${short(ipOf(e.flow_id))} — ${e.why || ""}`, "k-ok"];
     case "hold": return [`Giữ rule: nguồn còn gửi ${nf(e.hit_pps, 1)} gói/s`, "k-warn"];
     case "step_down": return [`Hạ bậc ${(e.ips || []).map(short).join(", ")}: bỏ drop, giữ cấp 1`, "k-install"];
+    case "keep_drop": return [`Giữ DROP ${(e.ips || []).map(short).join(", ")}: vẫn tấn công ${nf(e.hit_pps)} gói/s — chặn tới khi máy đó ngừng gửi`, "k-crit"];
     case "escalation_blocked": return [`Chặn nâng cấp 2 cho ${short(e.ip)}`, "k-warn"];
     case "dp_feed": return [`Kênh đặc trưng từ leaf1: ${e.ok ? "OK" : "MẤT"} — mô hình ${e.model === "primary" ? "chính" : "dự phòng"}`, ""];
     default: return [e.event, ""];
