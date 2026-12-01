@@ -610,8 +610,8 @@ const QA = {
     { t: "Dừng tấn công", d: "Gửi Ctrl+C cho hping3, in thống kê số gói bị chặn.", stop: true },
   ],
   ctrl: [
-    { t: "Bật module AI (giảm thiểu + drop)", d: "Đợi ~2 phút học mức nền trước khi tấn công.", c: DET + " --mode mitigate --allow-drop" },
-    { t: "Bật module AI (chỉ phát hiện)", d: "Chỉ báo, không cài rule.", c: DET + " --mode detect" },
+    { t: "Bật module AI", d: "Phát hiện tấn công → chặn cấp 1 (gói của máy tấn công đi thẳng, không hỏi controller) → nếu vẫn tấn công thêm 20 giây thì DROP. Tấn công dừng thì tự gỡ rule. Đợi ~2 phút học mức nền trước khi tấn công.",
+      c: DET + " --mode mitigate --allow-drop --escalate-after 20" },
     { t: "Tắt module AI", d: "Ctrl+C — module tự gỡ mọi rule đã cài.", stop: true },
   ],
   leaf1: [
