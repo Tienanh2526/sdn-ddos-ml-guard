@@ -94,7 +94,7 @@ input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line
 button{width:100%;margin-top:12px;padding:10px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.e{color:var(--bad);font-size:13px;min-height:20px;margin-top:10px}
 </style></head><body><form class="c" id="f"><div class="m">SG</div><h1>SDNGuard</h1>
-<p>Hệ thống AI phát hiện &amp; giảm thiểu DDoS cho SDN Controller. Nhập mật khẩu để tiếp tục.</p>
+<p>Nhập mật khẩu để tiếp tục.</p>
 <label for="pw" style="font-size:13px">Mật khẩu</label><input id="pw" type="password" autocomplete="current-password" autofocus required>
 <button>Đăng nhập</button><div class="e" id="e" role="alert"></div></form>
 <script>document.getElementById("f").addEventListener("submit",async(ev)=>{ev.preventDefault();const e=document.getElementById("e");e.textContent="";
