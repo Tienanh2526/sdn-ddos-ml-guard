@@ -20,3 +20,7 @@ lab-console/id_ed25519*
 lab-console/ngrok.yml
 lab-console/.cloudflared/
 lab-console/*.bak-*
+
+# Thư mục tạm của công cụ/tiện ích trên máy cá nhân — không liên quan đồ án
+.impeccable/
+.github/modernize/.runtime/
